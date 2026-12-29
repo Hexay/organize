@@ -6,6 +6,9 @@
 - `size` filter reports conditions it can't parse (e.g. `> 10 megabytes`) instead of
   ignoring them and matching every file
 - Console output and the `write` action escape undecodable filename bytes so processing can continue (#429).
+- `duplicate` filter no longer reports a file as its own duplicate if it is found by two
+  paths, for example if one location is a link to another one. With `delete` this
+  removed the only copy.
 
 ## v3.4.0 (2026-11-15)
 

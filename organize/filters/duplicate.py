@@ -8,6 +8,7 @@ Which was updated for python3 in:
     https://gist.github.com/tfeldmann/fc875e6630d11f2256e746f67a09c1ae
 """
 
+import os
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
@@ -87,6 +88,23 @@ def detect_original(
     return result.reversed() if reverse else result
 
 
+def is_same_file(a: Path, b: Path) -> bool:
+    """Whether both paths lead to the same file. Hard links are separate files."""
+    a, b = a.resolve(), b.resolve()
+    if a == b:
+        return True
+    try:
+        stat_a, stat_b = a.stat(), b.stat()
+        if stat_a.st_ino == 0 or not os.path.samestat(stat_a, stat_b):
+            return False
+        # The same name can have several paths: bind mounts, case-insensitive filesystems
+        return stat_a.st_nlink == 1 or (
+            a.name.casefold() == b.name.casefold() and a.parent.samefile(b.parent)
+        )
+    except OSError:
+        return False
+
+
 @dataclass(config=ConfigDict(extra="forbid"))
 class Duplicate:
     """A fast duplicate file finder.
@@ -111,6 +129,9 @@ class Duplicate:
     So with `detect_original_by: "-created"` the file with the older creation date is
     the original and the younger file is the duplicate. This works on all methods, for
     example `"-first_seen"`, `"-name"`, `"-created"`, `"-lastmodified"`.
+
+    A file that is found by several paths (for example because one location is a link to
+    another one) is not a duplicate of itself. Hard links are reported as duplicates.
 
     **Returns:**
 
@@ -193,6 +214,8 @@ class Duplicate:
         hash_ = hash(res.path, algo=self.hash_algorithm)
         self._hash_known.add(res.path)
         known = self._file_for_hash.get(hash_)
+        if known and is_same_file(known, res.path):
+            return False
         if known:
             original, duplicate = detect_original(
                 known=known,
